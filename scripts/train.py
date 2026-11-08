@@ -20,7 +20,7 @@ from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 warnings.filterwarnings("ignore")
 
 
-mlflow_uri = os.environ["MLFLOW_TRACKING_URI"]
+mlflow_uri = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
 
 
 def load_data(path):
@@ -34,10 +34,10 @@ def build_preprocessor(
     strategy, numerical_cols=NUMERICAL_COLS, categorical_cols=CATEGORICAL_COLS
 ):
     if strategy == "tree":
-        encoder = OrdinalEncoder()
+        encoder = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1)
         scaler = "passthrough"
     else:
-        encoder = OneHotEncoder()
+        encoder = OneHotEncoder(handle_unknown="ignore")
         scaler = StandardScaler()
 
     return ColumnTransformer(
@@ -48,7 +48,7 @@ def build_preprocessor(
     )
 
 
-def train_model(experiment_name, model_cfg, X_train, y_train, X_test, y_test):
+def train_model(experiment_name, model_cfg, x_train, y_train, x_test, y_test):
     model_name = model_cfg.get("model_name", None)
     model_instance = MODEL_REGISTRY.get(model_name, None)
 
@@ -72,11 +72,11 @@ def train_model(experiment_name, model_cfg, X_train, y_train, X_test, y_test):
     with mlflow.start_run(run_name=experiment_name):
         mlflow.log_params(model_hyperparams)
 
-        pipeline.fit(X_train, y_train)
+        pipeline.fit(x_train, y_train)
 
-        y_pred = pipeline.predict(X_test)
+        y_pred = pipeline.predict(x_test)
         y_pred_proba = (
-            pipeline.predict_proba(X_test)
+            pipeline.predict_proba(x_test)
             if hasattr(pipeline, "predict_proba")
             else None
         )
@@ -88,14 +88,12 @@ def train_model(experiment_name, model_cfg, X_train, y_train, X_test, y_test):
         if y_pred_proba is not None:
             mlflow.log_metric("roc_auc", roc_auc_score(y_test, y_pred_proba[:, 1]))
 
-        model_info = mlflow.sklearn.log_model(
+        return mlflow.sklearn.log_model(
             sk_model=pipeline,
             name="model",
-            input_example=X_test[:5],
+            input_example=x_test[:5],
             registered_model_name=None,
         )
-
-    return model_info
 
 
 def main():
@@ -105,7 +103,7 @@ def main():
 
     name_experiment = config.get("name_experiment", "Default Experiment")
 
-    X_train, X_test, y_train, y_test = load_data("data/heart.csv")
+    x_train, x_test, y_train, y_test = load_data("data/heart.csv")
 
     print(f"mlflow_uri: {mlflow_uri}")
     mlflow.set_tracking_uri(uri=mlflow_uri)
@@ -118,7 +116,7 @@ def main():
     ):  # .items() gives a tuple of (key,value)
         print(f"Training model {i + 1}/{len(models_cfg)}: {model_name}")
 
-        train_model(model_name, model_cfg, X_train, y_train, X_test, y_test)
+        train_model(model_name, model_cfg, x_train, y_train, x_test, y_test)
         print(f"Model {model_name} trained successfully!")
 
 

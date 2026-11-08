@@ -21,7 +21,7 @@ class InputPatient(BaseModel):
     thal: int
 
 
-mlflow_uri = os.environ["MLFLOW_TRACKING_URI"]
+mlflow_uri = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
 
 
 def test_load_model(model_name, model_version):
@@ -96,6 +96,8 @@ def register_best_model(model_name):
         experiment_names=["heart_disease_prediction"],
         order_by=["metrics.f1 DESC"],
     )
+    if runs.empty:
+        raise RuntimeError("No completed MLflow runs were found for registration.")
 
     best_run_id = runs.iloc[0]["run_id"]
     print("Best run ID:", best_run_id)

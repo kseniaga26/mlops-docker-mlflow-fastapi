@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
     print("Model loaded in memory, server is ready to serve requests.")
     yield  # everything before yield is startup, everything after is shutdown
     del app.state.model  # free memory
-    print("Serveur arrêté proprement")
+    print("Server stopped cleanly")
 
 
 app = FastAPI(lifespan=lifespan)

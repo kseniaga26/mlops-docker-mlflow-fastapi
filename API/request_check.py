@@ -3,7 +3,7 @@ import requests
 BASE_URL = "http://127.0.0.1:8000"
 
 # Test health
-print(requests.get(f"{BASE_URL}/health").json())
+print(requests.get(f"{BASE_URL}/health", timeout=5).json())
 
 # Test predict
 patient = {
@@ -22,6 +22,6 @@ patient = {
     "thal": 1,
 }
 
-response = requests.post(f"{BASE_URL}/predict", json=patient)
+response = requests.post(f"{BASE_URL}/predict", json=patient, timeout=5)
 print(response.status_code)
 print(response.json())

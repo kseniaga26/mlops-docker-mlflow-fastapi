@@ -1,13 +1,15 @@
-[tool.poetry]
+[project]
 name = "mlops-docker-mlflow-fastapi"
 version = "0.1.0"
 description = "MLOps pipeline with MLflow, FastAPI and Docker"
-authors = ["Ksenia"]
+authors = [{ name = "Ksenia" }]
+requires-python = ">=3.11,<4.0"
+dynamic = ["dependencies"]
+
+[tool.poetry]
 package-mode = false
 
 [tool.poetry.dependencies]
-python = "^3.11"
-
 fastapi = "*"
 uvicorn = "*"
 pandas = "*"
@@ -17,6 +19,8 @@ pydantic = "*"
 pyyaml = "*"
 joblib = "*"
 httpx = "^0.28.1"
+xgboost = "*"
+requests = "*"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "*"
@@ -24,6 +28,8 @@ ruff = "*"
 black = "*"
 mypy = "*"
 pre-commit = "*"
+pytest-cov = "*"
+types-pyyaml = "*"
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]
@@ -33,9 +39,21 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+extend-exclude = ["mlflow-data", "mlruns"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP"]
+select = [
+    "B", "C4", "E", "F", "I", "N", "PIE",
+    "PT", "RET", "RUF", "S", "SIM", "UP", "W",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"API/__init__.py" = ["N999"] # Preserve the existing public package name.
+"API/server.py" = ["S104"] # API intentionally listens on all interfaces in Docker.
+"tests/**/*.py" = ["S101"] # pytest uses plain assertions by design.
+
+[tool.ruff.lint.isort]
+known-first-party = ["API", "scripts"]
 
 [tool.black]
 line-length = 88
@@ -43,10 +61,30 @@ target-version = ["py311"]
 
 [tool.mypy]
 python_version = "3.11"
+files = ["API", "scripts", "tests"]
 ignore_missing_imports = true
 check_untyped_defs = true
 disallow_untyped_defs = false
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unused_configs = true
+warn_unused_ignores = true
+show_error_codes = true
+pretty = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+addopts = ["--strict-config", "--strict-markers", "-ra"]
+
+[tool.coverage.run]
+branch = true
+source = ["API", "scripts"]
+omit = ["API/request_check.py"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+exclude_also = ["if __name__ == .__main__.:"]
