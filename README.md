@@ -22,7 +22,7 @@
 ### Bias / Fairness анализ
 Возможны различия в качестве предсказаний для разных демографических и клинических групп из-за ограниченной репрезентативности обучающего датасета.
 
-В текущей версии проекта отдельный количественный анализ Fairness не реализован. Для production-использования рекомендуется оценивать метрики отдельно для различных групп пациентов.
+Evidently рассчитывает долю положительных предсказаний и долю ошибок отдельно по группам `sex`. Затем он сравнивает распределения этих исходов между группами и явно выставляет признак `evidently_discrimination_detected`. Эти учебные показатели не заменяют полноценный аудит справедливости модели.
 ### Версия данных
 **Dataset**: UCI Heart Disease
 
@@ -183,7 +183,9 @@ docker compose up --build
 * запускает MLflow Tracking Server на `http://localhost:5000`;
 * обучает все модели и сохраняет результаты в MLflow;
 * регистрирует лучшую модель;
-* запускает API для предсказаний на `http://localhost:8000`.
+* запускает API для предсказаний на `http://localhost:8000`;
+* запускает мониторинг с метриками на `http://localhost:8001/metrics`;
+* запускает Prometheus на `http://localhost:9090`.
 
 ---
 
@@ -257,6 +259,37 @@ model:
 
 ---
 
+## Мониторинг модели
+
+Сервис `monitoring` запускается после успешного обучения и использует зарегистрированную модель. Для воспроизводимой демонстрации он формирует две выборки из `data/heart.csv`:
+
+* reference с исходным распределением;
+* current со сдвигом `age` на `+5` и долей положительного класса около `80%`.
+
+Evidently выполняет две проверки: ищет data drift по признакам, `target` и `prediction`, а также сравнивает распределения положительных исходов и ошибок между группами `sex`. Результаты каждого цикла сохраняются в `monitoring-reports/`:
+
+* `data_drift_report.html` — интерактивный отчёт;
+* `data_drift_report.json` — полный машинно-читаемый результат;
+* `fairness_by_sex_report.html` — групповые selection/error rates Evidently;
+* `discrimination_evidently_report.html` — детектор различий исходов между группами;
+* `monitoring_summary.json` — F1, агрегат дрейфа и fairness по `sex`.
+
+Prometheus собирает `ml_model_f1_score`, `ml_drifted_columns_share`, `ml_group_selection_rate`, `ml_group_error_rate` и `ml_discrimination_detected`. Правило `LowModelF1` переходит в состояние firing, если F1 остаётся ниже `0.70` дольше 30 секунд. Второе правило `ModelDiscriminationDetected` срабатывает по результату Evidently.
+
+Работающий F1-алерт можно воспроизвести без порчи реального результата модели. В PowerShell запустите стек с тестовым экспортируемым значением и дождитесь состояния `firing` через Prometheus API:
+
+```powershell
+$env:MONITORING_EXPORTED_F1 = "0.50"
+docker compose up --build -d
+.venv\Scripts\python.exe scripts\check_prometheus_alert.py
+```
+
+Скрипт завершится успешно только после того, как Prometheus вернёт `LowModelF1` со статусом `firing`. Поле `model_f1` в итоговом JSON при этом остаётся фактическим, а тестовое значение отдельно записывается в `prometheus_exported_f1`. После проверки удалите переменную: `Remove-Item Env:MONITORING_EXPORTED_F1`.
+
+Для однократного запуска задайте `MONITORING_RUN_ONCE=true`. Периодичность управляется переменной `MONITORING_INTERVAL_SECONDS`.
+
+---
+
 ## Технологический стек
 
 * **Scikit-learn** — обучение моделей и pipeline предварительной обработки данных
@@ -265,3 +298,5 @@ model:
 * **FastAPI** — REST API для предоставления предсказаний модели
 * **Docker Compose** — оркестрация сервисов
 * **Pydantic** — валидация входных данных
+* **Evidently** — анализ дрейфа данных и предсказаний
+* **Prometheus** — сбор метрик качества и правила алертинга

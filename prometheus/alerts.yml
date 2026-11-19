@@ -1,0 +1,29 @@
+groups:
+  - name: model-quality
+    rules:
+      - alert: LowModelF1
+        expr: ml_model_f1_score < 0.70
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Registered model F1 is below the accepted threshold
+          description: "Current F1 is {{ $value }}; the required minimum is 0.70."
+
+      - alert: MonitoringCycleFailed
+        expr: ml_monitoring_run_success == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: ML monitoring cycle failed
+          description: The latest drift, fairness, or quality calculation failed.
+
+      - alert: ModelDiscriminationDetected
+        expr: ml_discrimination_detected == 1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: Evidently detected different outcomes between sex groups
+          description: Review the generated discrimination and fairness reports.

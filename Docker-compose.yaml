@@ -41,3 +41,35 @@ services:
         condition: service_completed_successfully
     volumes:
       - ./mlruns:/app/mlruns
+
+  monitoring:
+    build:
+      context: .
+      dockerfile: monitoring/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - MONITORING_REPORT_DIR=/app/reports
+      - MONITORING_INTERVAL_SECONDS=60
+      - MONITORING_EXPORTED_F1=${MONITORING_EXPORTED_F1:-}
+    depends_on:
+      mlflow:
+        condition: service_healthy
+      training-script:
+        condition: service_completed_successfully
+    volumes:
+      - ./mlruns:/app/mlruns
+      - ./monitoring-reports:/app/reports
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+    depends_on:
+      - monitoring
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro

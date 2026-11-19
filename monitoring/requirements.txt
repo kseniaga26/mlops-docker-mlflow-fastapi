@@ -1,0 +1,5 @@
+evidently==0.7.19
+mlflow==3.11.1
+pandas==2.3.3
+prometheus-client==0.23.1
+scikit-learn==1.7.1

@@ -1,4 +1,5 @@
 import os
+from typing import cast
 
 import mlflow
 import pandas as pd
@@ -92,9 +93,12 @@ def register_best_model(model_name):
 
     mlflow.set_tracking_uri(mlflow_uri)
     print(mlflow.get_tracking_uri())
-    runs = mlflow.search_runs(
-        experiment_names=["heart_disease_prediction"],
-        order_by=["metrics.f1 DESC"],
+    runs = cast(
+        pd.DataFrame,
+        mlflow.search_runs(
+            experiment_names=["heart_disease_prediction"],
+            order_by=["metrics.f1 DESC"],
+        ),
     )
     if runs.empty:
         raise RuntimeError("No completed MLflow runs were found for registration.")
