@@ -1,23 +1,16 @@
-
-FROM python:3.12.13-slim
-
-#Ensure that Python output is sent straight to the terminal without buffering
-ENV PYTHONBUFFERED=1
-#Ensure that Python creates .pyc files in the same directory as the source .py files
-ENV PYTHONBYTECODE=1
-
-
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app && useradd --system --gid app --create-home app
 
 COPY requirements_script_training.txt .
+RUN pip install --no-cache-dir -r requirements_script_training.txt
+COPY scripts/ scripts/
+COPY common/ common/
+COPY data/heart.csv data/
 
-
-RUN pip install -r requirements_script_training.txt
-
-COPY scripts/*.py ./
-COPY scripts/config.yaml ./
-COPY data/heart.csv data/.
-
-
-CMD ["bash", "-c", "python train.py && python register_model.py"]
+USER app
+CMD ["python", "-m", "scripts.train"]

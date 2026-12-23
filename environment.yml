@@ -1,16 +1,9 @@
-name : mlops_project_1
+name: mlops_project_1
 channels:
   - conda-forge
-  - defaults
-
 dependencies:
   - python=3.12
-  - scikit-learn
-  - pandas
-  - pyaml
-  - xgboost
-  - fastapi
-  - pydantic
   - pip
   - pip:
-    - mlflow
+      - -r requirements_fasapi.txt
+      - PyYAML==6.0.3

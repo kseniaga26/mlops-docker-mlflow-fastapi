@@ -1,102 +1,111 @@
+import logging
 import os
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
+from threading import Lock
+from typing import Protocol
 
-import mlflow
 import pandas as pd
-import uvicorn
-from fastapi import FastAPI
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from API.training import run_training
+from common.schema import DEFAULT_TRACKING_URI, MODEL_ALIAS, MODEL_NAME, InputPatient
 
-class InputPatient(BaseModel):
-    age: int
-    sex: int
-    cp: int
-    trestbps: int
-    chol: int
-    fbs: int
-    restecg: int
-    thalach: int
-    exang: int
-    oldpeak: float
-    slope: int
-    ca: int
-    thal: int
+logger = logging.getLogger(__name__)
 
 
-model_uri = "models:/heart_disease_prediction/1"
-mlflow_uri = os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
+class PredictionModel(Protocol):
+    def predict(self, data: pd.DataFrame): ...
 
 
-@asynccontextmanager  # wrapper to manage the lifespan of the app
-async def lifespan(app: FastAPI):
-    mlflow.set_tracking_uri(mlflow_uri)
-    loaded_model = mlflow.pyfunc.load_model(model_uri)
-    app.state.model = (
-        loaded_model  # store the model in the app state, accessible via app.state.model
-    )
-    print("Model loaded in memory, server is ready to serve requests.")
-    yield  # everything before yield is startup, everything after is shutdown
-    del app.state.model  # free memory
-    print("Serveur arrêté proprement")
+class PredictionResponse(BaseModel):
+    prediction: int
 
 
-app = FastAPI(lifespan=lifespan)
+def load_model() -> PredictionModel:
+    import mlflow
+
+    mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", DEFAULT_TRACKING_URI))
+    model_uri = os.getenv("MLFLOW_MODEL_URI", f"models:/{MODEL_NAME}@{MODEL_ALIAS}")
+    model = mlflow.pyfunc.load_model(model_uri)
+    logger.info("Model loaded: %s", model_uri)
+    return model
 
 
-@app.get("/health", status_code=200)
-async def health_check():
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    app.state.model = load_model()
+    app.state.training_lock = Lock()
+    app.state.training_status = "idle"
+    try:
+        yield
+    finally:
+        del app.state.model
+
+
+app = FastAPI(title="Heart Disease ML Demo", lifespan=lifespan)
+
+
+@app.get("/health")
+def health_check(request: Request) -> dict[str, str]:
+    if getattr(request.app.state, "model", None) is None:
+        raise HTTPException(status_code=503, detail="Model is not loaded")
     return {"healthy": "true"}
 
 
-@app.get("/")
-def welcome_message():
-    return {"message": "FastAPI server is up."}
+@app.get("/", include_in_schema=False)
+def webpage() -> FileResponse:
+    return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
 
 
-@app.post("/predict")
-def predict(data: InputPatient):
+def train_and_reload() -> None:
+    try:
+        run_training()
+        new_model = load_model()
+        with app.state.training_lock:
+            app.state.model = new_model
+            app.state.training_status = "completed"
+    except Exception:
+        logger.exception("Training or model reload failed")
+        with app.state.training_lock:
+            app.state.training_status = "failed"
 
-    columns = [
-        "age",
-        "sex",
-        "cp",
-        "trestbps",
-        "chol",
-        "fbs",
-        "restecg",
-        "thalach",
-        "exang",
-        "oldpeak",
-        "slope",
-        "ca",
-        "thal",
-    ]
 
-    features = pd.DataFrame(
-        [
-            [
-                data.age,
-                data.sex,
-                data.cp,
-                data.trestbps,
-                data.chol,
-                data.fbs,
-                data.restecg,
-                data.thalach,
-                data.exang,
-                data.oldpeak,
-                data.slope,
-                data.ca,
-                data.thal,
-            ]
-        ],
-        columns=columns,
-    )
+@app.post("/train", status_code=202)
+def start_training(background_tasks: BackgroundTasks) -> dict[str, str]:
+    with app.state.training_lock:
+        if app.state.training_status == "running":
+            raise HTTPException(status_code=409, detail="Training is already running")
+        app.state.training_status = "running"
+    background_tasks.add_task(train_and_reload)
+    return {"status": "running"}
 
-    y_pred = app.state.model.predict(features)
-    return {"prediction": int(y_pred[0])}
+
+@app.get("/train/status")
+def training_status() -> dict[str, str]:
+    with app.state.training_lock:
+        return {"status": app.state.training_status}
+
+
+@app.post("/predict", response_model=PredictionResponse)
+def predict(data: InputPatient, request: Request) -> PredictionResponse:
+    model = getattr(request.app.state, "model", None)
+    if model is None:
+        raise HTTPException(status_code=503, detail="Model is not loaded")
+    try:
+        prediction = int(model.predict(data.to_frame())[0])
+        if prediction not in (0, 1):
+            raise ValueError("Invalid model output")
+    except Exception as exc:
+        logger.exception("Prediction failed")
+        raise HTTPException(status_code=500, detail="Prediction failed") from exc
+    return PredictionResponse(prediction=prediction)
 
 
 if __name__ == "__main__":
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=False)
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=8000)

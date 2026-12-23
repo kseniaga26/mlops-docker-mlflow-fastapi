@@ -1,210 +1,63 @@
-# Heart Disease Prediction — MLops Pipeline
+# Heart Disease Prediction — MLOps Pipeline
 
-> **MLops learning project** — The main goal of this project is to practice core MLops concepts by building a complete ML pipeline, from training to production serving. The heart disease dataset is just a vehicle: what matters here is understanding how **Docker**, **MLflow**, and **FastAPI** fit together in a real ML workflow.
-
-## What this project covers
-
-**Docker & Docker Compose**
-- Containerizing multiple independent Python services, each with its own `Dockerfile`
-- Orchestrating services with ordered dependencies (healthchecks, `depends_on`, `condition: service_completed_successfully`)
-- Sharing volumes between containers to persist MLflow artifacts
-
-**MLflow**
-- Deploying an MLflow tracking server as a standalone service
-- Logging experiments: parameters, metrics, and serialized models
-- Using the **Model Registry** to version and promote the best model
-- Loading a registered model from another service via its URI (`models:/name/version`)
-
-**FastAPI**
-- Building a REST API for ML serving with input validation via Pydantic
-- Managing the model lifecycle (load on startup, release on shutdown) with `lifespan`
-- Exposing `/health` and `/predict` endpoints ready for real deployment
-
----
+An educational ML training, model registry and serving project. **Not intended for medical diagnosis.**
 
 ## Architecture
 
-```
-╔══════════════════════════════════════════════════════════════════════╗
-║                         DOCKER COMPOSE                               ║
-║                                                                      ║
-║   ┌─────────────┐     ┌──────────────────────┐     ┌─────────────┐   ║
-║   │    DATA     │     │  (2) Training Script │     │ (3) FastAPI │   ║
-║   │  heart.csv  │────>│  8 sklearn models    │     │    :8000    │   ║
-║   │ UCI Dataset │     │  config.yaml driven  │     │             │   ║
-║   └─────────────┘     │  one-shot container  │     │ GET  /health│   ║
-║                       └──────────┬──^────────┘     │ POST/predict│   ║
-║                         log runs |  | register     │             │   ║
-║                                  |  | best model   └──────^──────┘   ║
-║                       ┌──────────v──┴───────────┐         |          ║
-║                       │   (1) MLflow Server     │─────────┘          ║
-║                       │         :5000           │  load model        ║
-║                       │  Experiment tracking    │  models:/name/1    ║
-║                       │  Metrics & params logs  │                    ║
-║                       │  Model Registry         │                    ║
-║                       │  SQLite + mlruns volume │                    ║
-║                       └─────────────────────────┘                    ║
-║                                                                      ║
-╚══════════════════════════════════════════════════════════════════════╝
+- MLflow: experiment tracking, SQLite database and artifact storage.
+- Training script: trains eight classifiers, registers every candidate as a new model version, selects the highest validation F1 and promotes the verified winner as `champion` after evaluating it on a separate test split.
+- FastAPI: starts after successful training and loads `models:/heart_disease_prediction@champion`.
 
-```
+The database and artifacts persist in the `mlflow-data` Docker volume. Each training cycle adds eight versions and keeps the previous ones. Avoid `docker compose down -v` if you want to retain them. Only localhost ports are exposed.
 
-**Startup order** — enforced by Docker Compose healthchecks:
-1. **MLflow** starts first and must pass its healthcheck before anything else runs
-2. **Training script** runs once MLflow is healthy — trains all models, logs to MLflow, registers the best one
-3. **FastAPI** starts only after MLflow is healthy *and* the training script has completed successfully — then loads the registered model and serves predictions
+## Run
 
----
-
-## Project Structure
-
-```
-MLops_project_1/
-├── data/
-│   └── heart.csv                  # Heart disease dataset (UCI)
-├── scripts/
-│   ├── train.py                   # Training logic + MLflow logging
-│   ├── register_model.py          # Selects & registers the best model
-│   ├── constant.py                # Model registry & feature definitions
-│   ├── config.yaml                # Experiment config (models & hyperparams)
-│   └── Dockerfile
-├── API/
-│   ├── server.py                  # FastAPI app with /predict endpoint
-│   ├── test_request.py            # Manual test script
-│   └── Dockerfile
-├── mlflow-data/                   # MLflow SQLite database (persisted)
-├── Docker-compose.yaml
-├── Dockerfile                     # MLflow server image
-├── environment.yml                # Conda environment
-├── requirements_mlflow.txt
-├── requirements_script_training.txt
-└── requirements_fasapi.txt
-```
-
----
-
-## Models Trained
-
-The pipeline trains the following classifiers in parallel, all tracked in MLflow:
-
-| Model | Preprocessing strategy |
-|---|---|
-| Decision Tree | Ordinal encoding, no scaling |
-| Random Forest | Ordinal encoding, no scaling |
-| Gradient Boosting | Ordinal encoding, no scaling |
-| XGBoost | Ordinal encoding, no scaling |
-| Logistic Regression | One-hot encoding + StandardScaler |
-| SVM (RBF kernel) | One-hot encoding + StandardScaler |
-| K-Nearest Neighbors | One-hot encoding + StandardScaler |
-| MLP Neural Network | One-hot encoding + StandardScaler |
-
-The best model (ranked by **F1-score**) is automatically registered in the MLflow Model Registry as `heart_disease_prediction`.
-
----
-
-## Dataset
-
-The project uses the [UCI Heart Disease dataset](https://archive.ics.uci.edu/ml/datasets/heart+disease) (`data/heart.csv`).
-
-**Features:** `age`, `sex`, `cp`, `trestbps`, `chol`, `fbs`, `restecg`, `thalach`, `exang`, `oldpeak`, `slope`, `ca`, `thal`
-
-**Target:** `target` — binary (0 = no disease, 1 = disease)
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- [Docker](https://www.docker.com/) and Docker Compose
-
-### Run the full pipeline
+Start Docker Desktop, then in the repository root:
 
 ```bash
 docker compose up --build
 ```
 
-This single command will:
-- Start the MLflow tracking server on `http://localhost:5000`
-- Train all models and log results to MLflow
-- Register the best model
-- Start the prediction API on `http://localhost:8000`
+Demo interface: http://localhost:8000 (train and predict buttons). MLflow UI: http://localhost:5000. API documentation: http://localhost:8000/docs.
 
----
+Retrain using `docker compose run --rm training-script`, then reload the deployed model using `docker compose restart fastapi`.
 
-## API Usage
+## Local development
 
-### Health check
+Install Python 3.12 and Poetry 2.5.1:
 
 ```bash
-curl http://localhost:8000/health
+poetry env use 3.12
+poetry lock
+poetry check --lock
+poetry sync
+poetry run ruff check .
+poetry run ruff format --check .
+poetry run mypy
+poetry run pytest -q
+poetry run pre-commit install
+poetry run pre-commit run --all-files
 ```
 
-### Predict heart disease
+Regenerate the Poetry lock once after dependency changes and commit the regenerated file. Do not edit it manually. On subsequent setup, use `poetry sync`. The virtual environment is created inside `.venv` and excluded from version control; the dependency manifest, lock and Poetry configuration belong in version control.
 
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{
-    "age": 55,
-    "sex": 1,
-    "cp": 0,
-    "trestbps": 160,
-    "chol": 289,
-    "fbs": 0,
-    "restecg": 0,
-    "thalach": 145,
-    "exang": 1,
-    "oldpeak": 0.8,
-    "slope": 1,
-    "ca": 1,
-    "thal": 3
-  }'
-```
+GitHub Actions checks dependencies, lint, formatting, types, unit and integration tests, and Docker API smoke tests on pushes and pull requests.
 
-**Response:**
+## Dataset and models
 
-```json
-{"prediction": 1}
-```
+There are 1025 entries in `data/heart.csv`, with 302 unique rows. Duplicate rows are removed before a stratified train/validation/test split (approximately 60/20/20). Validation F1 selects the winner. Independent test metrics are logged for the winner with a `test_` prefix.
 
-`0` = no heart disease, `1` = heart disease
+See `scripts/config.yaml` for the eight models and their hyperparameters.
 
----
+## API
 
-## MLflow UI
+- GET `/`: Russian-language demo interface.
+- POST `/train`: start training in the background and reload the model on success.
+- GET `/train/status`: training status.
+- GET `/health`: model readiness.
+- POST `/predict`: binary classifier output; inspect the request schema in Swagger.
+- `poetry run python -m API.request_check`: HTTP smoke test.
 
-Once the stack is running, open [http://localhost:5000](http://localhost:5000) to explore:
-- All training runs with their metrics (accuracy, precision, recall, F1, ROC-AUC)
-- Logged hyperparameters for each model
-- The registered model and its versions
+Use `MLFLOW_TRACKING_URI` to configure the tracking server. Use `MLFLOW_MODEL_URI` to override the default registered model alias.
 
----
-
-## Configuration
-
-Edit `scripts/config.yaml` to add models, change hyperparameters, or rename the experiment:
-
-```yaml
-name_experiment: heart_disease_prediction
-
-model:
-  RandomForestClassifier_v1:
-    model_name: 'RandomForestClassifier'
-    preproc_strategy: 'tree'
-    hyperparameters:
-      n_estimators: 100
-      max_depth: 5
-  # add more models here...
-```
-
----
-
-## Tech Stack
-
-- **Scikit-learn** — model training & preprocessing pipelines
-- **XGBoost** — gradient boosting
-- **MLflow** — experiment tracking & model registry
-- **FastAPI** — REST API for serving predictions
-- **Docker Compose** — service orchestration
-- **Pydantic** — input validation
+See the Russian README for local startup commands, file layout and limitations. This is a local learning environment; public deployment requires authentication, TLS, monitoring and further validation.

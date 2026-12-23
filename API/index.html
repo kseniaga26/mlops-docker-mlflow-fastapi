@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Демонстрация ML-пайплайна</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: #172a3a; background: #f3f6f7;
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    header { background: white; border-bottom: 1px solid #dce5e9; }
+    .nav {
+      max-width: 860px; margin: auto; padding: 18px 24px;
+      display: flex; justify-content: space-between; align-items: center; gap: 20px;
+    }
+    .brand { display: flex; gap: 10px; align-items: center; font-weight: 750; }
+    .mark {
+      display: grid; place-items: center; width: 35px; height: 35px;
+      background: #147d78; border-radius: 9px; color: white; font-size: 15px;
+    }
+    nav { display: flex; gap: 18px; }
+    a { color: #176f6b; text-decoration: none; font-size: 14px; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+    main { max-width: 860px; margin: 56px auto; padding: 0 24px; }
+    h1 { font-size: clamp(29px, 5vw, 40px); letter-spacing: -1.2px; margin: 0 0 9px; line-height: 1.15; }
+    .intro { color: #546778; margin: 0 0 30px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .card {
+      background: white; border: 1px solid #dce5e9; border-radius: 14px;
+      padding: 24px; display: flex; flex-direction: column; min-width: 0;
+      box-shadow: 0 4px 14px #243a4b08;
+    }
+    h2 { font-size: 20px; margin: 0 0 8px; }
+    .description { color: #546778; margin: 0 0 23px; font-size: 14px; }
+    .status {
+      background: #f0f5f5; color: #425a65; border-radius: 9px; padding: 14px;
+      min-height: 76px; margin: 0 0 18px; display: flex; align-items: center;
+      gap: 10px; font-size: 14px; overflow-wrap: anywhere;
+    }
+    .dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: #8496a0; }
+    .status[data-state="running"] .dot { background: #d89624; }
+    .status[data-state="completed"] .dot { background: #18866d; }
+    .status[data-state="failed"] .dot { background: #c24848; }
+    .status[data-state="running"] { color: #84601e; background: #fff7e6; }
+    .status[data-state="failed"] { color: #a63b3b; background: #fff0ef; }
+    .status[data-state="completed"] { color: #126d5b; background: #e8f6f0; }
+    button {
+      font: inherit; font-weight: 650; border: 0; border-radius: 9px;
+      padding: 13px 15px; width: 100%; margin-top: auto; cursor: pointer;
+      background: #147d78; color: white;
+    }
+    button:hover:not(:disabled) { background: #0e6560; }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #e6a641; outline-offset: 3px; }
+    .secondary { background: #243d57; }
+    .secondary:hover:not(:disabled) { background: #172e45; }
+    .sample { color: #546778; font-size: 13px; margin: 0 0 12px; }
+    .footnote { color: #667886; font-size: 13px; margin-top: 21px; }
+    @media (max-width: 620px) {
+      main { margin: 30px auto; }
+      .grid { grid-template-columns: 1fr; }
+      .nav { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav">
+      <div class="brand"><span class="mark" aria-hidden="true">ML</span> ML-проект</div>
+      <nav aria-label="Сервисы">
+        <a id="mlflow-link" href="http://localhost:5000">MLflow</a>
+        <a href="/docs">Swagger</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Обучение и предсказание</h1>
+    <p class="intro">Запустите обучение, а затем проверьте модель на учебном примере.</p>
+    <div class="grid">
+      <section class="card">
+        <h2>Обучение модели</h2>
+        <p class="description">Обучить 8 моделей, сохранить все версии в MLflow и выбрать лучшую по F1-score.</p>
+        <div class="status" id="training-status" data-state="idle" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span><span id="training-text">Проверяем состояние…</span>
+        </div>
+        <button id="train-button" type="button" disabled>Обучить модель</button>
+      </section>
+      <section class="card">
+        <h2>Предсказание</h2>
+        <p class="description">Получить класс 0 или 1 на первой записи из датасета heart.csv.</p>
+        <p class="sample">Учебные данные: строка №1 · 13 признаков</p>
+        <div class="status" id="prediction-status" data-state="idle" role="status" aria-live="polite">
+          <span class="dot" aria-hidden="true"></span><span id="prediction-text">Результат ещё не получен</span>
+        </div>
+        <button class="secondary" id="predict-button" type="button" disabled>Получить предсказание</button>
+      </section>
+    </div>
+    <p class="footnote">Демонстрация машинного обучения на готовом датасете, не медицинская диагностика.</p>
+  </main>
+  <script>
+    const trainButton = document.getElementById("train-button");
+    const predictButton = document.getElementById("predict-button");
+    const trainingStatus = document.getElementById("training-status");
+    const trainingText = document.getElementById("training-text");
+    const predictionStatus = document.getElementById("prediction-status");
+    const predictionText = document.getElementById("prediction-text");
+    const messages = {
+      idle: "Модель загружена. Можно начать обучение.",
+      running: "Обучение идёт. Это может занять несколько минут…",
+      completed: "Обучение завершено. Новая модель загружена.",
+      failed: "Не удалось завершить обучение. Проверьте логи FastAPI."
+    };
+    const sample = {
+      age: 52, sex: 1, cp: 0, trestbps: 125, chol: 212,
+      fbs: 0, restecg: 1, thalach: 168, exang: 0,
+      oldpeak: 1.0, slope: 2, ca: 2, thal: 3
+    };
+    let launching = false;
+    let predicting = false;
+    let status = "idle";
+
+    function updateButtons() {
+      trainButton.disabled = launching || predicting || status === "running" || status === "unavailable";
+      predictButton.disabled = launching || predicting || status === "running" || status === "unavailable";
+    }
+
+    function showTraining(next) {
+      status = next;
+      trainingStatus.dataset.state = next;
+      trainingText.textContent = messages[next] || "Нет связи с сервером. Повторяем запрос…";
+      updateButtons();
+    }
+
+    async function updateStatus() {
+      try {
+        const response = await fetch("/train/status", { cache: "no-store" });
+        if (!response.ok) throw new Error("Status unavailable");
+        const data = await response.json();
+        if (status === "running" && data.status === "completed") {
+          predictionStatus.dataset.state = "idle";
+          predictionText.textContent = "Новая модель готова к предсказанию.";
+        }
+        showTraining(data.status);
+      } catch {
+        showTraining("unavailable");
+      }
+    }
+
+    trainButton.addEventListener("click", async () => {
+      launching = true;
+      showTraining("running");
+      predictionStatus.dataset.state = "idle";
+      predictionText.textContent = "Результат будет доступен после обучения.";
+      try {
+        const response = await fetch("/train", { method: "POST" });
+        if (!response.ok && response.status !== 409) throw new Error("Training rejected");
+      } catch {
+        showTraining("unavailable");
+      } finally {
+        launching = false;
+        await updateStatus();
+      }
+    });
+
+    predictButton.addEventListener("click", async () => {
+      predicting = true;
+      updateButtons();
+      predictionStatus.dataset.state = "running";
+      predictionText.textContent = "Выполняем предсказание…";
+      try {
+        const response = await fetch("/predict", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(sample)
+        });
+        if (!response.ok) throw new Error("Prediction failed");
+        const data = await response.json();
+        predictionStatus.dataset.state = "completed";
+        predictionText.textContent = "Результат модели: класс " + data.prediction;
+      } catch {
+        predictionStatus.dataset.state = "failed";
+        predictionText.textContent = "Ошибка предсказания. Попробуйте ещё раз.";
+      } finally {
+        predicting = false;
+        updateButtons();
+      }
+    });
+
+    async function poll() {
+      if (!launching) await updateStatus();
+      setTimeout(poll, 1800);
+    }
+    poll();
+  </script>
+</body>
+</html>

@@ -16,7 +16,7 @@ env/
 # =========================
 
 # Poetry cache / local config
-poetry.toml
+
 
 # =========================
 # Testing
@@ -89,3 +89,5 @@ Thumbs.db
 
 *.log
 logs/
+
+mlartifacts/

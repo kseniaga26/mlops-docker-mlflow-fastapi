@@ -1,112 +1,34 @@
-import os
+import logging
 
-import mlflow
 import pandas as pd
-from pydantic import BaseModel
+
+from common.schema import MODEL_ALIAS
+
+logger = logging.getLogger(__name__)
 
 
-class InputPatient(BaseModel):
-    age: int
-    sex: int
-    cp: int
-    trestbps: int
-    chol: int
-    fbs: int
-    restecg: int
-    thalach: int
-    exang: int
-    oldpeak: float
-    slope: int
-    ca: int
-    thal: int
+def register_candidate(
+    model_uri: str, model_name: str, tags: dict[str, str] | None = None
+) -> str:
+    """Append a model version without removing previously registered versions."""
+    import mlflow
+
+    version = mlflow.register_model(model_uri=model_uri, name=model_name, tags=tags)
+    logger.info("Registered %s / version %s", model_name, version.version)
+    return str(version.version)
 
 
-mlflow_uri = os.environ["MLFLOW_TRACKING_URI"]
+def promote_model(model_name: str, version: str, sample: pd.DataFrame) -> str:
+    """Verify an existing version and move the serving alias to it."""
+    import mlflow
+    from mlflow import MlflowClient
 
+    registered_uri = f"models:/{model_name}/{version}"
+    loaded_model = mlflow.pyfunc.load_model(registered_uri)
+    predictions = loaded_model.predict(sample)
+    if len(predictions) != len(sample) or not set(predictions).issubset({0, 1}):
+        raise RuntimeError("Registered model failed the prediction smoke test")
 
-def test_load_model(model_name, model_version):
-    mlflow.set_tracking_uri(mlflow_uri)
-
-    model_uri = f"models:/{model_name}/{model_version}"
-
-    loaded_model = mlflow.pyfunc.load_model(model_uri)
-    data = InputPatient(
-        age=55,
-        sex=1,
-        cp=0,
-        trestbps=160,
-        chol=289,
-        fbs=0,
-        restecg=0,
-        thalach=145,
-        exang=1,
-        oldpeak=0.8,
-        slope=1,
-        ca=1,
-        thal=3,
-    )
-    columns = [
-        "age",
-        "sex",
-        "cp",
-        "trestbps",
-        "chol",
-        "fbs",
-        "restecg",
-        "thalach",
-        "exang",
-        "oldpeak",
-        "slope",
-        "ca",
-        "thal",
-    ]
-    # Valores
-    features = pd.DataFrame(
-        [
-            [
-                data.age,
-                data.sex,
-                data.cp,
-                data.trestbps,
-                data.chol,
-                data.fbs,
-                data.restecg,
-                data.thalach,
-                data.exang,
-                data.oldpeak,
-                data.slope,
-                data.ca,
-                data.thal,
-            ]
-        ],
-        columns=columns,
-    )
-
-    print(features)
-
-    print("Model loaded:", type(loaded_model))
-    print(loaded_model.predict(features))
-
-
-def register_best_model(model_name):
-
-    mlflow.set_tracking_uri(mlflow_uri)
-    print(mlflow.get_tracking_uri())
-    runs = mlflow.search_runs(
-        experiment_names=["heart_disease_prediction"],
-        order_by=["metrics.f1 DESC"],
-    )
-
-    best_run_id = runs.iloc[0]["run_id"]
-    print("Best run ID:", best_run_id)
-
-    model_uri = f"runs:/{best_run_id}/model"
-
-    with mlflow.start_run(run_id=best_run_id):
-        mlflow.register_model(model_uri=model_uri, name=model_name)
-
-
-if __name__ == "__main__":
-    model_name = "heart_disease_prediction"
-    register_best_model(model_name)
-    test_load_model(model_name, 1)
+    MlflowClient().set_registered_model_alias(model_name, MODEL_ALIAS, version)
+    logger.info("Promoted %s to alias %s", registered_uri, MODEL_ALIAS)
+    return registered_uri
