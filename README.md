@@ -62,7 +62,7 @@ poetry run pre-commit run --all-files
 
 Ruff проверяет и форматирует код; mypy выполняет статическую проверку типов. Pytest проверяет API без фонового сервера, пайплайны и регистрацию модели в локальном MLflow. Хуки используют инструменты из Poetry-окружения.
 
-GitHub Actions (`.github/workflows/ci.yml`) запускает проверки при push и pull request, а также собирает Docker-стек и проверяет API. CI намеренно не исправляет устаревшие lock-файлы автоматически.
+GitHub Actions (`.github/workflows/ci.yml`) запускает проверки при push и pull request, а также собирает Docker-стек и проверяет API. Если lock-файл устарел, CI создаёт его заново командой `poetry lock` и публикует артефакт `updated-poetry-lock`. Скачайте его из результатов запуска GitHub Actions, замените локальный `poetry.lock` и сохраните обновлённый файл в репозитории. При актуальном lock-файле CI использует его без изменений.
 
 ## Запуск без Docker
 

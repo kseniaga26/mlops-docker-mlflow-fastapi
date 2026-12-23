@@ -61,3 +61,5 @@ See `scripts/config.yaml` for the eight models and their hyperparameters.
 Use `MLFLOW_TRACKING_URI` to configure the tracking server. Use `MLFLOW_MODEL_URI` to override the default registered model alias.
 
 See the Russian README for local startup commands, file layout and limitations. This is a local learning environment; public deployment requires authentication, TLS, monitoring and further validation.
+
+If a lock file is outdated, CI regenerates it with Poetry and uploads the result as the `updated-poetry-lock` artifact. Download and commit the regenerated file to restore reproducible installs.

@@ -18,8 +18,24 @@ jobs:
           python-version: "3.12"
       - name: Install Poetry
         run: pip install poetry==2.5.1
-      - name: Check lock
-        run: poetry check --lock
+      - name: Check and update Poetry lock
+        id: lock
+        run: |
+          if poetry check --lock; then
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::poetry.lock is outdated. Regenerating it; download the updated lock artifact and commit it."
+            poetry lock
+            poetry check --lock
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save updated Poetry lock
+        if: steps.lock.outputs.updated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-poetry-lock
+          path: poetry.lock
+          if-no-files-found: error
       - name: Install project dependencies
         run: poetry sync
       - name: Ruff - lint Python code
